@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Class Attendance Tracker</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; background: #f8fafc; color: #1e293b; }
+    h1, h2 { color: #1e293b; }
+    .section { background: white; padding: 20px; margin: 20px 0; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+    button { background: #3b82f6; color: white; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; }
+    button:hover { background: #2563eb; }
+    .payment-btn { display: block; margin: 10px 0; padding: 12px; text-decoration: none; text-align: center; font-weight: bold; }
+    .prepaid { background: #10b981; }
+    .payg { background: #f59e0b; }
+    input, select { padding: 8px; border: 1px solid #d1d5db; border-radius: 6px; width: 100%; box-sizing: border-box; margin: 5px 0; }
+    .person { display: flex; align-items: center; gap: 10px; margin: 10px 0; padding: 10px; border: 1px solid #e2e8f0; border-radius: 8px; }
+    .attended { color: #059669; font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+    th, td { padding: 12px; text-align: left; border-bottom: 1px solid #e2e8f0; }
+    .owe { background: #fef2f2; color: #dc2626; }
+    @media (max-width: 600px) { .person { flex-direction: column; align-items: flex-start; } }
+  </style>
+</head>
+<body>
+  <h1>Class Attendance & Payments</h1>
+  
+  <div class="section">
+    <h2>Payment Options</h2>
+    <a href="https://buy.stripe.com/28E7sN4w5fgTf6vczq9MY0C" class="payment-btn prepaid" target="_blank">✅ Prepaid 16 classes (M/W) €160</a>
+    <a href="https://buy.stripe.com/6oUcN71jT1q38I77f69MY0z" class="payment-btn prepaid" target="_blank">✅ Prepaid 8 classes (flex) €90</a>
+    <a href="https://buy.stripe.com/5kQ28taUt4Cf6zZfLC9MY0B" class="payment-btn payg" target="_blank">Pay-as-you-go €12/class</a>
+  </div>
+
+  <div class="section">
+    <h2>Today's Attendance</h2>
+    <input type="date" id="classDate" value="">
+    <div id="peopleList"></div>
+    <input type="text" id="newPerson" placeholder="Add new person">
+    <button onclick="addPerson()">Add Person</button>
+    <button onclick="saveAttendance()">Save Attendance</button>
+    <div id="todayTotal"></div>
+  </div>
+
+  <div class="section">
+    <h2>Follow-up Reminders (Owes)</h2>
+    <div id="owesList"></div>
+  </div>
+
+  <div class="section">
+    <h2>Recent Classes</h2>
+    <table id="historyTable">
+      <thead><tr><th>Date</th><th>Total Attendees</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'classAttendance';
+    let data = JSON.parse(localStorage.getItem(STORAGE_KEY)) || { regulars: [], attendance: {} };
+
+    function saveData() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    function setTodayDate() {
+      const today = new Date().toISOString().split('T')[0];
+      document.getElementById('classDate').value = today;
+    }
+
+    function renderPeople() {
+      const date = document.getElementById('classDate').value;
+      const list = document.getElementById('peopleList');
+      list.innerHTML = '';
+      data.regulars.forEach((name, index) => {
+        const div = document.createElement('div');
+        div.className = 'person';
+        const attended = data.attendance[date]?.[name]?.attended || false;
+        const status = data.attendance[date]?.[name]?.status || 'Prepaid';
+        div.innerHTML = `
+          <input type="checkbox" id="att_${index}" ${attended ? 'checked' : ''} onchange="updatePerson('${name}', 'attended', this.checked)">
+          <label>${name}</label>
+          <select id="status_${index}" onchange="updatePerson('${name}', 'status', this.value)">
+            <option value="Prepaid">Prepaid</option>
+            <option value="Paid">Paid</option>
+            <option value="Owe €12">Owe €12</option>
+          </select>
+        `;
+        if (attended) div.classList.add('attended');
+        list.appendChild(div);
+      });
+    }
+
+    function updatePerson(name, field, value) {
+      const date = document.getElementById('classDate').value;
+      if (!data.attendance[date]) data.attendance[date] = {};
+      if (!data.attendance[date][name]) data.attendance[date][name] = {};
+      data.attendance[date][name][field] = value;
+      saveData();
+      renderTodayTotal();
+      renderOwes();
+    }
+
+    function addPerson() {
+      const name = document.getElementById('newPerson').value.trim();
+      if (name && !data.regulars.includes(name)) {
+        data.regulars.push(name);
+        saveData();
+        document.getElementById('newPerson').value = '';
+        renderPeople();
+      }
+    }
+
+    function saveAttendance() {
+      renderTodayTotal();
+      renderOwes();
+      alert('Saved! Check totals and owes.');
+    }
+
+    function renderTodayTotal() {
+      const date = document.getElementById('classDate').value;
+      const attendees = Object.keys(data.attendance[date] || {}).filter(name => data.attendance[date][name].attended).length;
+      document.getElementById('todayTotal').innerHTML = `<strong>Total attending today: ${attendees}</strong>`;
+    }
+
+    function renderOwes() {
+      const owes = [];
+      Object.entries(data.attendance).forEach(([date, people]) => {
+        Object.entries(people).forEach(([name, info]) => {
+          if (info.attended && info.status === 'Owe €12') {
+            owes.push({ name, date });
+          }
+        });
+      });
+      const list = document.getElementById('owesList');
+      if (owes.length === 0) {
+        list.innerHTML = '<p>All paid up!</p>';
+        return;
+      }
+      let html = '<table><thead><tr><th>Name</th><th>Date</th><th>Amount</th></tr></thead><tbody>';
+      owes.forEach(owe => {
+        html += `<tr class="owe"><td>${owe.name}</td><td>${owe.date}</td><td>€12</td></tr>`;
+      });
+      html += '</tbody></table>';
+      list.innerHTML = html;
+    }
+
+    function renderHistory() {
+      const tbody = document.querySelector('#historyTable tbody');
+      tbody.innerHTML = '';
+      const recent = Object.entries(data.attendance)
+        .sort(([a], [b]) => new Date(b) - new Date(a))
+        .slice(0, 10);
+      recent.forEach(([date, people]) => {
+        const total = Object.keys(people).filter(name => people[name].attended).length;
+        const row = `<tr><td>${date}</td><td>${total}</td></tr>`;
+        tbody.innerHTML += row;
+      });
+    }
+
+    // Init
+    setTodayDate();
+    document.getElementById('classDate').addEventListener('change', () => {
+      renderPeople();
+      renderTodayTotal();
+    });
+    renderPeople();
+    renderTodayTotal();
+    renderOwes();
+    renderHistory();
+  </script>
+</body>
+</html>
